@@ -1,0 +1,18 @@
+# Data and Output
+data/
+output/
+logs/
+
+# Models
+models/
+
+# IDE settings
+.vscode/
+.trae/
+.idea/
+__pycache__/
+*.pyc
+
+# System
+Thumbs.db
+Desktop.ini

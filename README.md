@@ -1,71 +1,102 @@
-# DAT to MP4 Conversion Guide
+# DAT to MP4 Conversion & Enhancement Project
 
-This guide explains how to convert VCD `.DAT` files (like `AVSEQ01.DAT`) to modern `.mp4` format using FFmpeg.
+This project provides tools to convert VCD `.DAT` files to modern `.mp4` format, enhance their quality using Real-ESRGAN AI upscaling, and increase frame rate using RIFE.
+
+## Directory Structure
+
+*   **root**: Contains Python and PowerShell scripts.
+*   **data/**: Place your input `.DAT` files and intermediate `.mp4` files here.
+*   **models/**: Stores AI models (e.g., `RealESRGAN_x4plus.pth`).
+*   **lib/**: External libraries (e.g., Practical-RIFE).
+*   **output/**: Destination for enhanced video files.
+*   **logs/**: Log files from conversion and verification processes.
 
 ## Prerequisites
 
-1.  **FFmpeg**: You must have FFmpeg installed and added to your system PATH.
-    *   Download: [https://ffmpeg.org/download.html](https://ffmpeg.org/download.html)
-    *   Verify installation by opening a terminal and typing `ffmpeg -version`.
+1.  **FFmpeg**: Must be installed and in your system PATH.
+2.  **Python Environment**: Recommended to use Anaconda/Miniconda.
+    *   Dependencies: `torch`, `torchvision`, `opencv-python`, `moviepy`, `basicsr`, `tqdm`, `sk-video`, `imageio_ffmpeg`
+    *   Install: `pip install torch torchvision opencv-python moviepy basicsr tqdm sk-video imageio_ffmpeg`
 
-## Quick Start
+## Usage Guide
 
-We provide both PowerShell and Python scripts to automate the process.
-
-### Option 1: Python (Anaconda) - Recommended
-
-1.  **Install FFmpeg** in your Conda environment:
-    ```bash
-    conda install -c conda-forge ffmpeg
-    ```
-2.  **Run the script**:
-    ```bash
-    python convert.py "AVSEQ01.DAT"
-    ```
-
-### Option 2: PowerShell (Windows Default)
-
-1.  Open PowerShell in this directory.
-2.  Run the script:
-    ```powershell
-    .\convert.ps1 -InputFile "AVSEQ01.DAT"
-    ```
-
-## Manual Instructions
-
-If you prefer to run the commands manually, here are the steps:
-
-### 1. Check Source Information
-Inspect the file streams (typically MPEG-1 Video + MP2 Audio):
+### 1. Setup Models
+Download the required Real-ESRGAN model:
 ```bash
-ffprobe "AVSEQ01.DAT"
+python download_models.py
+```
+This will download `RealESRGAN_x4plus.pth` to the `models/` directory.
+
+### 2. Convert DAT to MP4
+Convert the raw VCD file to a standard MP4 format.
+
+**Option A: Python (Recommended)**
+```bash
+python convert.py "data/AVSEQ01.DAT"
+```
+*   Input: `data/AVSEQ01.DAT`
+*   Output: `data/AVSEQ01.mp4`
+
+**Option B: PowerShell**
+```powershell
+.\convert.ps1 -InputFile "data/AVSEQ01.DAT"
 ```
 
-### 2. Check Source Integrity
-Scan the source file for corruption before converting:
-```bash
-ffmpeg -v error -i "AVSEQ01.DAT" -f null -
-```
-*   If this prints nothing, the file is healthy.
-*   If it prints errors, the file might be damaged (FFmpeg can usually still convert it, but glitches may occur).
+### 3. Enhance Video Quality (Upscale)
+Upscale the converted MP4 (4x resolution) using Real-ESRGAN.
 
-### 3. Convert to MP4
-This command converts the video to H.264 and audio to AAC for maximum compatibility:
 ```bash
-ffmpeg -i "AVSEQ01.DAT" -c:v libx264 -preset medium -crf 22 -c:a aac -b:a 128k -movflags +faststart "output.mp4"
+python enhance_video.py
 ```
-*   `-c:v libx264`: Use the standard H.264 video encoder.
-*   `-crf 22`: Constant Rate Factor (Quality). Lower is better quality (18-28 is normal range).
-*   `-c:a aac`: Use AAC audio encoder.
-*   `-b:a 128k`: Audio bitrate.
-*   `-movflags +faststart`: Optimizes the MP4 for web streaming/fast playback start.
+*   Default Input: `data/AVSEQ01.mp4`
+*   Default Output: `output/AVSEQ01_enhanced.mp4`
+*   Default Model: `models/RealESRGAN_x4plus.pth`
 
-### 4. Verify Output
-Check the converted file for errors:
+**Custom Arguments:**
 ```bash
-ffmpeg -v error -i "output.mp4" -f null -
+python enhance_video.py -i "data/my_video.mp4" -o "output/my_video_enhanced.mp4" --tile 400
+```
+*   `--tile`: Use tile processing to save memory (e.g., 400 or 200) if you encounter CUDA Out of Memory errors.
+*   `--limit`: Limit the number of frames (useful for testing).
+
+### 4. Frame Interpolation (RIFE)
+Increase frame rate (e.g., 25fps -> 50fps) using RIFE AI model.
+
+```bash
+python interpolate_rife.py -i "output/AVSEQ01_enhanced.mp4" --multi 2
+```
+*   `-i`: Input video path.
+*   `--multi`: Multiplier for frame rate (e.g., 2 for 2x fps).
+*   Output will be saved as `output/AVSEQ01_enhanced_2x.mp4` by default.
+
+**Alternative: CPU Interpolation (FFmpeg)**
+If you don't have a GPU or RIFE fails, you can use FFmpeg's minterpolate (slow):
+```bash
+python interpolate_video.py -i "output/AVSEQ01_enhanced.mp4" --fps 60
 ```
 
-## Troubleshooting
-*   **"ffmpeg is not recognized..."**: Make sure you installed FFmpeg and added `bin` folder to your Environment Variables.
-*   **Audio Sync Issues**: If audio is out of sync, try adding `-fflags +genpts` before `-i`.
+## Manual FFmpeg Commands
+
+If you prefer manual conversion:
+
+```bash
+# Convert DAT to MP4
+ffmpeg -i "data/AVSEQ01.DAT" -c:v libx264 -preset medium -crf 22 -c:a aac -b:a 128k -movflags +faststart "data/output.mp4"
+
+# Check Integrity
+ffmpeg -v error -i "data/AVSEQ01.DAT" -f null -
+```
+x:\2026\DATtoMP4\DATtoMP4\
+├── data/                   # 存放输入文件 (.DAT) 和中间转换文件 (.mp4)
+├── models/                 # 存放 AI 模型文件 (RealESRGAN, flownet 等)
+├── output/                 # 存放最终增强和插帧后的视频
+├── logs/                   # 存放运行日志
+├── lib/                    # [新增] 存放第三方库
+│   └── Practical-RIFE-main/ # RIFE 插帧库代码
+├── convert.py              # 格式转换脚本 (DAT -> MP4)
+├── convert.ps1             # 格式转换脚本 (PowerShell版)
+├── enhance_video.py        # 视频增强脚本 (Real-ESRGAN, 4x Upscale)
+├── interpolate_rife.py     # [新增] AI 插帧脚本 (RIFE, 2x Frame Rate)
+├── interpolate_video.py    # [新增] CPU 插帧脚本 (FFmpeg minterpolate)
+├── download_models.py      # 模型下载脚本
+└── README.md               # 项目说明文档 (已更新插帧部分)
