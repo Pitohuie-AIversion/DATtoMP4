@@ -3,6 +3,7 @@ import sys
 import subprocess
 import argparse
 import shutil
+import tempfile
 from pathlib import Path
 
 def check_ffmpeg():
@@ -66,10 +67,11 @@ def convert_file(input_path, output_path):
         print("Error: Conversion failed.")
         sys.exit(1)
 
-def verify_output(output_path):
+def verify_output(output_path, verify_log=None):
     """Verify the converted output file."""
     print(f"\n[4/4] Verifying output file...")
-    verify_log = str(output_path) + ".verify.log"
+    if verify_log is None:
+        verify_log = str(output_path) + ".verify.log"
     
     with open(verify_log, "w") as f_err:
         result = subprocess.run(
@@ -80,10 +82,22 @@ def verify_output(output_path):
     if result.returncode == 0:
         if os.path.getsize(verify_log) == 0:
             print("Verification Successful: Output file is valid.")
+            return True
         else:
-            print(f"Warning: Verification found issues. See {verify_log}")
+            print(f"Error: Verification found issues. See {verify_log}")
     else:
-        print("Error: Verification process failed.")
+        print(f"Error: Verification process failed. See {verify_log}")
+    return False
+
+
+def convert_verified(input_path, output_path):
+    """Publish only a verified encode, keeping existing output intact on failure."""
+    with tempfile.TemporaryDirectory(dir=output_path.parent) as staging:
+        candidate = Path(staging) / output_path.name
+        convert_file(input_path, candidate)
+        if not verify_output(candidate, str(output_path) + ".verify.log"):
+            sys.exit(1)
+        candidate.replace(output_path)
 
 def main():
     parser = argparse.ArgumentParser(description="Convert VCD .DAT files to MP4 using FFmpeg.")
@@ -91,12 +105,14 @@ def main():
     args = parser.parse_args()
     
     input_path = Path(args.input_file).resolve()
-    if not input_path.exists():
+    if not input_path.is_file():
         print(f"Error: File not found: {input_path}")
         sys.exit(1)
         
     output_path = input_path.with_suffix(".mp4")
     log_file = input_path.with_suffix(".log")
+    if input_path in (output_path, log_file):
+        parser.error("Input must be distinct from the output and log files.")
     
     print("=== DAT to MP4 Converter (Python) ===")
     print(f"Input: {input_path}")
@@ -105,8 +121,7 @@ def main():
     check_ffmpeg()
     probe_file(input_path)
     check_integrity(input_path, log_file)
-    convert_file(input_path, output_path)
-    verify_output(output_path)
+    convert_verified(input_path, output_path)
     print("\nDone!")
 
 if __name__ == "__main__":

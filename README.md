@@ -30,6 +30,10 @@ This will download `RealESRGAN_x4plus.pth` to the `models/` directory.
 ### 2. Convert DAT to MP4
 Convert the raw VCD file to a standard MP4 format.
 
+Both scripts encode to a temporary MP4 beside the destination and replace the
+previous output only after a successful decode with an empty verification log.
+If verification fails, inspect the adjacent `.mp4.verify.log` file.
+
 **Option A: Python (Recommended)**
 ```bash
 python convert.py "data/AVSEQ01.DAT"
