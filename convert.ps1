@@ -23,6 +23,38 @@ param (
 )
 
 $ErrorActionPreference = "Stop"
+
+function Publish-StagedFile([string]$Staged, [string]$Destination) {
+    if ([IO.File]::Exists($Destination)) {
+        if ((Get-Item -LiteralPath $Destination -Force).LinkType -eq 'SymbolicLink') {
+            throw "Refusing to replace symbolic link: $Destination"
+        }
+        [IO.File]::Replace($Staged, $Destination, [NullString]::Value)
+    } else {
+        [IO.File]::Move($Staged, $Destination)
+    }
+}
+
+function Test-VideoDecode([string]$MediaPath, [string]$LogPath, [switch]$RequireVideo) {
+    # Replacing a log keeps an old hard link from truncating the media file.
+    $stagedLog = Join-Path ([IO.Path]::GetDirectoryName($LogPath)) ([IO.Path]::GetRandomFileName())
+    $arguments = "-nostdin -v error -i `"$MediaPath`""
+    if ($RequireVideo) {
+        $arguments += " -map 0:V:0 -map 0:a?"
+    }
+    try {
+        $process = Start-Process -FilePath "ffmpeg" -ArgumentList "$arguments -f null -" `
+            -NoNewWindow -Wait -PassThru -RedirectStandardError $stagedLog
+        $success = $process.ExitCode -eq 0 -and (Get-Item -LiteralPath $stagedLog).Length -eq 0
+        Publish-StagedFile $stagedLog $LogPath
+        return $success
+    } finally {
+        if (Test-Path -LiteralPath $stagedLog -PathType Leaf) {
+            Remove-Item -LiteralPath $stagedLog
+        }
+    }
+}
+
 $InputFile = (Resolve-Path -LiteralPath $InputFile).ProviderPath
 $OutputFile = [System.IO.Path]::ChangeExtension($InputFile, ".mp4")
 $LogFile = [System.IO.Path]::ChangeExtension($InputFile, ".log")
@@ -48,9 +80,7 @@ ffprobe -hide_banner -i $InputFile
 
 # 3. Source Integrity Check
 Write-Host "`n[2/4] Checking source integrity (this may take a while)..." -ForegroundColor Green
-$checkProcess = Start-Process -FilePath "ffmpeg" -ArgumentList "-v error -i `"$InputFile`" -f null -" -NoNewWindow -Wait -PassThru -RedirectStandardError $LogFile
-
-if ($checkProcess.ExitCode -ne 0) {
+if (-not (Test-VideoDecode $InputFile $LogFile)) {
     Write-Warning "Source file integrity check reported errors! Check $LogFile for details."
     # We continue anyway as FFmpeg is good at handling damaged streams
 } else {
@@ -69,15 +99,10 @@ try {
 
     # 5. Verify the new encode before publishing it.
     Write-Host "`n[4/4] Verifying output file..." -ForegroundColor Green
-    $verifyProcess = Start-Process -FilePath "ffmpeg" -ArgumentList "-nostdin -v error -i `"$candidate`" -f null -" -NoNewWindow -Wait -PassThru -RedirectStandardError $verifyLog
-    if ($verifyProcess.ExitCode -ne 0 -or (Get-Item -LiteralPath $verifyLog).Length -ne 0) {
+    if (-not (Test-VideoDecode $candidate $verifyLog -RequireVideo)) {
         throw "Verification failed. See $verifyLog"
     }
-    if ([IO.File]::Exists($OutputFile)) {
-        [IO.File]::Replace($candidate, $OutputFile, [NullString]::Value)
-    } else {
-        [IO.File]::Move($candidate, $OutputFile)
-    }
+    Publish-StagedFile $candidate $OutputFile
 } finally {
     if (Test-Path -LiteralPath $candidate -PathType Leaf) {
         Remove-Item -LiteralPath $candidate

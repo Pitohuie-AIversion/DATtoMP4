@@ -1,4 +1,3 @@
-import os
 import sys
 import subprocess
 import argparse
@@ -25,23 +24,31 @@ def probe_file(file_path):
     except subprocess.CalledProcessError:
         print("Warning: ffprobe encountered an error reading the file info.")
 
+def _decode_to_log(file_path, log_file, *, require_video=False):
+    """Record decoder errors without truncating files linked to an old log."""
+    log = Path(log_file)
+    if Path(file_path).absolute() == log.absolute():
+        raise ValueError("The log must be distinct from the media file.")
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(file_path)]
+    if require_video:
+        # A successful audio-only decode is not a valid video conversion.
+        cmd.extend(["-map", "0:V:0", "-map", "0:a?"])
+    with tempfile.TemporaryDirectory(dir=log.parent) as staging:
+        staged_log = Path(staging) / "decode.log"
+        with staged_log.open("w") as stream:
+            result = subprocess.run([*cmd, "-f", "null", "-"], stderr=stream)
+        success = result.returncode == 0 and staged_log.stat().st_size == 0
+        staged_log.replace(log)
+    return success
+
+
 def check_integrity(file_path, log_file):
     """Check file integrity by decoding to null."""
-    print(f"\n[2/4] Checking source integrity (this may take a while)...")
-    with open(log_file, "w") as f_err:
-        result = subprocess.run(
-            ["ffmpeg", "-v", "error", "-i", str(file_path), "-f", "null", "-"],
-            stderr=f_err
-        )
-    
-    if result.returncode != 0:
-        print(f"Warning: Integrity check reported errors! Check {log_file} for details.")
+    print("\n[2/4] Checking source integrity (this may take a while)...")
+    if _decode_to_log(file_path, log_file):
+        print("Source file appears healthy.")
     else:
-        # Check if log file is empty
-        if os.path.getsize(log_file) == 0:
-            print("Source file appears healthy.")
-        else:
-            print(f"Warning: Integrity check reported issues. Check {log_file} for details.")
+        print(f"Warning: Integrity check reported issues. Check {log_file} for details.")
 
 def convert_file(input_path, output_path):
     """Convert the file to MP4."""
@@ -49,6 +56,7 @@ def convert_file(input_path, output_path):
     
     cmd = [
         "ffmpeg",
+        "-nostdin",
         "-i", str(input_path),
         "-c:v", "libx264",
         "-preset", "medium",
@@ -73,20 +81,10 @@ def verify_output(output_path, verify_log=None):
     if verify_log is None:
         verify_log = str(output_path) + ".verify.log"
     
-    with open(verify_log, "w") as f_err:
-        result = subprocess.run(
-            ["ffmpeg", "-v", "error", "-i", str(output_path), "-f", "null", "-"],
-            stderr=f_err
-        )
-    
-    if result.returncode == 0:
-        if os.path.getsize(verify_log) == 0:
-            print("Verification Successful: Output file is valid.")
-            return True
-        else:
-            print(f"Error: Verification found issues. See {verify_log}")
-    else:
-        print(f"Error: Verification process failed. See {verify_log}")
+    if _decode_to_log(output_path, verify_log, require_video=True):
+        print("Verification Successful: Output file is valid.")
+        return True
+    print(f"Error: Verification failed. See {verify_log}")
     return False
 
 
