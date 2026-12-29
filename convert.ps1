@@ -24,11 +24,21 @@ param (
 
 $ErrorActionPreference = "Stop"
 
+function Assert-NotLink([string]$Path) {
+    # GetAttributes detects dangling links even when File.Exists returns false.
+    try {
+        $attributes = [IO.File]::GetAttributes($Path)
+    } catch [IO.FileNotFoundException] {
+        return
+    }
+    if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Refusing symbolic link or reparse point: $Path"
+    }
+}
+
 function Publish-StagedFile([string]$Staged, [string]$Destination) {
+    Assert-NotLink $Destination
     if ([IO.File]::Exists($Destination)) {
-        if ((Get-Item -LiteralPath $Destination -Force).LinkType -eq 'SymbolicLink') {
-            throw "Refusing to replace symbolic link: $Destination"
-        }
         [IO.File]::Replace($Staged, $Destination, [NullString]::Value)
     } else {
         [IO.File]::Move($Staged, $Destination)
@@ -55,6 +65,8 @@ function Test-VideoDecode([string]$MediaPath, [string]$LogPath, [switch]$Require
     }
 }
 
+# Check the original entry before resolving any links in the supplied path.
+Assert-NotLink ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InputFile))
 $InputFile = (Resolve-Path -LiteralPath $InputFile).ProviderPath
 $OutputFile = [System.IO.Path]::ChangeExtension($InputFile, ".mp4")
 $LogFile = [System.IO.Path]::ChangeExtension($InputFile, ".log")
@@ -66,6 +78,9 @@ Write-Host "Output: $OutputFile"
 if ($InputFile -in @($OutputFile, $LogFile)) {
     throw "Input must be distinct from the output and log files."
 }
+
+# An existing MP4 might point to a log that would be replaced first.
+Assert-NotLink $OutputFile
 
 # 1. Check FFmpeg
 if (-not (Get-Command "ffmpeg" -ErrorAction SilentlyContinue) -or -not (Get-Command "ffprobe" -ErrorAction SilentlyContinue)) {

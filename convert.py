@@ -24,10 +24,29 @@ def probe_file(file_path):
     except subprocess.CalledProcessError:
         print("Warning: ffprobe encountered an error reading the file info.")
 
+def _entry(path):
+    """Resolve directory aliases without following the final link."""
+    path = Path(path)
+    return path.parent.resolve() / path.name
+
+
+def _media_entry(path):
+    entry = _entry(path)
+    if entry.is_symlink():
+        raise ValueError("Refusing symbolic links for media paths; use the actual files.")
+    return entry
+
+
+def _validate_output(input_path, output_path):
+    source, output = _media_entry(input_path), _media_entry(output_path)
+    if source in (output, output.with_name(output.name + ".verify.log")):
+        raise ValueError("Input must be distinct from the output and verification log.")
+
+
 def _decode_to_log(file_path, log_file, *, require_video=False):
     """Record decoder errors without truncating files linked to an old log."""
     log = Path(log_file)
-    if Path(file_path).absolute() == log.absolute():
+    if _entry(log) == _media_entry(file_path):
         raise ValueError("The log must be distinct from the media file.")
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(file_path)]
     if require_video:
@@ -90,6 +109,7 @@ def verify_output(output_path, verify_log=None):
 
 def convert_verified(input_path, output_path):
     """Publish only a verified encode, keeping existing output intact on failure."""
+    _validate_output(input_path, output_path)
     with tempfile.TemporaryDirectory(dir=output_path.parent) as staging:
         candidate = Path(staging) / output_path.name
         convert_file(input_path, candidate)
@@ -112,6 +132,12 @@ def main():
     if input_path in (output_path, log_file):
         parser.error("Input must be distinct from the output and log files.")
     
+    # A previous MP4 could point at a log that is about to be replaced.
+    try:
+        _validate_output(input_path, output_path)
+    except ValueError as exc:
+        parser.error(str(exc))
+
     print("=== DAT to MP4 Converter (Python) ===")
     print(f"Input: {input_path}")
     print(f"Output: {output_path}")

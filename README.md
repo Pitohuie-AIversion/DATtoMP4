@@ -34,7 +34,11 @@ Both scripts encode to a temporary MP4 beside the destination. The new file
 must contain a video stream and decode without errors before it replaces the
 previous output. Audio is optional. Each check writes a fresh log before
 replacing the adjacent `.log` or `.mp4.verify.log` file, so links to earlier
-logs cannot truncate the source or an existing MP4.
+logs cannot truncate the source or an existing MP4. Both scripts reject a
+symbolic link at the MP4 destination before writing logs, even if its target
+is missing. The Python CLI resolves input links before deriving filenames.
+For PowerShell, use regular files for input, output and logs. It refuses
+reparse points. Separate hard links remain supported.
 
 **Option A: Python (Recommended)**
 ```bash
